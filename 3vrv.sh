@@ -3,13 +3,13 @@
 # 3X-UI + VLESS Reality 一键搭建脚本
 # 支持：Ubuntu 22.04+ / Debian 12+ / RHEL 9+ 系（x86_64/aarch64）
 # 用法：
-#   HTTP 订阅安装：sudo bash 3xui-Vless-Reality.sh --sub-http
-#   HTTPS 自签订阅安装：sudo bash 3xui-Vless-Reality.sh --sub-https
-#   卸载：sudo bash 3xui-Vless-Reality.sh --uninstall
-#   帮助：bash 3xui-Vless-Reality.sh --help
+#   HTTP 订阅安装：sudo bash 3vrv.sh --sub-http
+#   HTTPS 自签订阅安装：sudo bash 3vrv.sh --sub-https
+#   卸载：sudo bash 3vrv.sh --uninstall
+#   帮助：bash 3vrv.sh --help
 # ============================================================
 
-RAW_BASE_URL="https://gitee.com/sbolo/tools/raw/master/vpn"
+RAW_BASE_URL="https://raw.githubusercontent.com/syklabs/3xui-vless-reality-vision/main"
 SUB_SCHEME=""
 DB="/etc/x-ui/x-ui.db"
 CERT_DIR="/etc/x-ui/cert"
@@ -59,7 +59,7 @@ usage() {
 面板使用 HTTPS 自签名证书。默认读取脚本同目录的配置文件，找不到时下载默认配置。
 
 在线安装（在 root Bash 中执行）：
-  bash <(curl -fsSL "$RAW_BASE_URL/3xui-Vless-Reality.sh") --sub-https
+  bash <(curl -fsSL "$RAW_BASE_URL/3vrv.sh") --sub-https
 EOF
 }
 
@@ -68,13 +68,13 @@ load_config() {
     local -A config=()
 
     if [[ -z "$path" ]]; then
-        path="$(dirname -- "${BASH_SOURCE[0]}")/3xui-Vless-Reality.conf"
+        path="$(dirname -- "${BASH_SOURCE[0]}")/3vrv.conf"
         [[ -f "$path" ]] || path=""
     fi
     if [[ -n "$path" ]]; then
         contents=$(cat -- "$path") || error "读取配置失败：$path"
     else
-        contents=$(curl -fsSL "$RAW_BASE_URL/3xui-Vless-Reality.conf") || error "下载默认配置失败。"
+        contents=$(curl -fsSL "$RAW_BASE_URL/3vrv.conf") || error "下载默认配置失败。"
     fi
 
     while IFS= read -r line; do
