@@ -1,12 +1,9 @@
 #!/bin/bash
 # ============================================================
-# 3X-UI + VLESS Reality 一键搭建脚本
+# 3X-UI + VLESS REALITY 一键安装脚本
 # 支持：Ubuntu 22.04+ / Debian 12+ / RHEL 9+ 系（x86_64/aarch64）
-# 用法：
-#   HTTP 订阅安装：sudo bash 3vrv.sh --sub-http
-#   HTTPS 自签订阅安装：sudo bash 3vrv.sh --sub-https
-#   卸载：sudo bash 3vrv.sh --uninstall
-#   帮助：bash 3vrv.sh --help
+# 安装配置见 3xvrv.conf，节点模板见 ref/node.json。
+# 运行 bash 3xvrv.sh --help 查看本地和在线安装命令。
 # ============================================================
 
 RAW_BASE_URL="https://raw.githubusercontent.com/syklabs/3xui-vless-reality-vision/main"
@@ -17,7 +14,6 @@ XUI_BIN="${XUI_MAIN_FOLDER:-/usr/local/x-ui}/x-ui"
 
 SERVER_IP="${SERVER_IP:-}"
 COUNTRY_CODE="${COUNTRY_CODE:-}"
-NODE_NAME="${NODE_NAME:-}"
 PANEL_PASS="${PANEL_PASS:-}"
 PANEL_PATH="${PANEL_PATH:-}"
 PANEL_TOKEN="${PANEL_TOKEN:-}"
@@ -42,63 +38,79 @@ YELLOW='\033[0;33m'
 CYAN='\033[0;36m'
 NC='\033[0m'
 
-info()    { echo -e "${CYAN}[INFO]${NC}  $*"; }
-warn()    { echo -e "${YELLOW}[WARN]${NC}  $*"; }
-error()   { echo -e "${RED}[ERROR]${NC} $*" >&2; exit 1; }
-success() { echo -e "${GREEN}[ OK ]${NC}    $*"; }
-title()   { echo -e "\n${CYAN}========== $1 ==========${NC}"; }
+info()    { printf '%b[INFO]%b  %s\n' "$CYAN" "$NC" "$*"; }
+warn()    { printf '%b[WARN]%b  %s\n' "$YELLOW" "$NC" "$*"; }
+error()   { printf '%b[ERROR]%b %s\n' "$RED" "$NC" "$*" >&2; exit 1; }
+success() { printf '%b[ OK ]%b    %s\n' "$GREEN" "$NC" "$*"; }
+title()   { printf '\n%b========== %s ==========%b\n' "$CYAN" "$1" "$NC"; }
 
 usage() {
     cat <<EOF
-用法：
-  sudo bash "$0" --sub-http [--config 文件]    安装，订阅使用 HTTP（无证书，明文传输）
-  sudo bash "$0" --sub-https [--config 文件]   安装，订阅使用 HTTPS（自签名证书）
-  sudo bash "$0" --uninstall                 卸载面板、节点配置及数据库
-  bash "$0" --help                           显示帮助（也可使用 -h）
+用法（安装或卸载请在 root Bash 中执行）：
+  bash 3xvrv.sh --sub-http  [--config 文件]   安装，订阅使用 HTTP
+  bash 3xvrv.sh --sub-https [--config 文件]   安装，订阅使用 HTTPS（自签名证书）
+  bash 3xvrv.sh --uninstall                 卸载面板、节点配置及数据库
+  bash 3xvrv.sh --help                      显示帮助（也可使用 -h）
 
-面板使用 HTTPS 自签名证书。默认读取脚本同目录的配置文件，找不到时下载默认配置。
+在线安装：
+  bash <(curl -fsSL "$RAW_BASE_URL/3xvrv.sh") --sub-https
 
-在线安装（在 root Bash 中执行）：
-  bash <(curl -fsSL "$RAW_BASE_URL/3vrv.sh") --sub-https
+安装请选择一种订阅协议。面板始终使用 HTTPS 自签名证书。
+可用 --config 指定本地配置。默认读取脚本同目录的 3xvrv.conf 和 ref/node.json，
+缺少本地文件或通过进程替换运行时，从 GitHub 获取相应文件。
 EOF
 }
 
+# 从脚本目录读取资源。进程替换提供的是管道，直接使用 GitHub 上的资源。
+read_asset() {
+    local asset="$1" file="${2:-}" local_file url
+    if [[ -z "$file" && -f "${BASH_SOURCE[0]}" ]]; then
+        local_file="$(dirname -- "${BASH_SOURCE[0]}")/$asset"
+        if [[ -e "$local_file" || -L "$local_file" ]]; then
+            file="$local_file"
+        fi
+    fi
+    if [[ -n "$file" ]]; then
+        [[ -f "$file" && -r "$file" ]] || error "找不到可读的本地文件：$file"
+        info "读取本地文件：$file" >&2
+        cat -- "$file" || error "读取本地文件失败：$file"
+        return
+    fi
+
+    command -v curl >/dev/null 2>&1 || error "下载 $asset 需要 curl，请先安装 curl"
+    url="$RAW_BASE_URL/$asset"
+    info "从 GitHub 下载：$url" >&2
+    curl -fsSL --connect-timeout 10 --max-time 30 "$url" || error "下载失败：$url"
+}
+
+# 按字面值解析配置，保留节点名中的空格和符号。
 load_config() {
-    local path="$1" contents line key value
+    local contents line key value
     local -A config=()
-
-    if [[ -z "$path" ]]; then
-        path="$(dirname -- "${BASH_SOURCE[0]}")/3vrv.conf"
-        [[ -f "$path" ]] || path=""
-    fi
-    if [[ -n "$path" ]]; then
-        contents=$(cat -- "$path") || error "读取配置失败：$path"
-    else
-        contents=$(curl -fsSL "$RAW_BASE_URL/3vrv.conf") || error "下载默认配置失败。"
-    fi
-
+    contents=$(read_asset 3xvrv.conf "$1") || exit 1
+    contents="${contents#$'\xef\xbb\xbf'}"
     while IFS= read -r line; do
         line="${line%$'\r'}"
         case "$line" in
             ''|\#*) continue ;;
             *=*) key="${line%%=*}" ;;
-            *) error "配置必须使用 KEY=VALUE 格式。" ;;
+            *) error "配置必须使用 KEY=VALUE 格式" ;;
         esac
         case "$key" in
-            PANEL_VERSION|PANEL_PORT|VLESS_PORT|SUB_PORT|PANEL_USER|VLESS_SNI|VLESS_FLOW|VLESS_NETWORK|VLESS_FINGERPRINT)
+            PANEL_VERSION|PANEL_PORT|SUB_PORT|PANEL_USER|VLESS_PORT|VLESS_SNI|VLESS_FLOW|VLESS_NETWORK|VLESS_FINGERPRINT|NODE_NAME)
                 config[$key]="${line#*=}"
                 ;;
             *) error "未知的配置项：$key" ;;
         esac
     done <<< "$contents"
 
-    for key in PANEL_VERSION PANEL_PORT VLESS_PORT SUB_PORT PANEL_USER VLESS_SNI VLESS_FLOW VLESS_NETWORK VLESS_FINGERPRINT; do
+    for key in PANEL_VERSION PANEL_PORT SUB_PORT PANEL_USER VLESS_PORT VLESS_SNI VLESS_FLOW VLESS_NETWORK VLESS_FINGERPRINT NODE_NAME; do
         value="${config[$key]:-}"
-        [[ -n "$value" ]] || error "配置缺少 ${key}。"
+        [[ "$key" == NODE_NAME || -n "$value" ]] || error "配置缺少 $key 的值"
         case "$key" in
-            PANEL_PORT|VLESS_PORT|SUB_PORT) value="${!key:-$value}" ;;
+            PANEL_PORT|SUB_PORT|VLESS_PORT|NODE_NAME) value="${!key:-$value}" ;;
             PANEL_VERSION|VLESS_SNI|VLESS_FLOW|VLESS_NETWORK|VLESS_FINGERPRINT)
-                [[ "$value" =~ ^[A-Za-z0-9._-]+$ ]] || error "配置项 ${key} 的值无效。"
+                [[ "$value" =~ ^[A-Za-z0-9._-]+$ ]] || error "配置项 $key 的值无效"
                 ;;
         esac
         printf -v "$key" '%s' "$value"
@@ -160,27 +172,30 @@ detect_pkg_mgr() {
 install_deps() {
     case "$PKG_MGR" in
         apt) apt-get update -qq
-             apt-get install -y -qq curl openssl sqlite3 ca-certificates iproute2 ;;
-        dnf) dnf install -y -q curl openssl sqlite ca-certificates iproute ;;
+             apt-get install -y -qq curl openssl sqlite3 ca-certificates iproute2 jq ;;
+        dnf) dnf install -y -q curl openssl sqlite ca-certificates iproute jq ;;
         *) error "未识别的包管理器：${PKG_MGR:-unknown}" ;;
     esac
     local c
-    for c in curl openssl sqlite3 ss; do
+    for c in curl openssl sqlite3 ss jq; do
         command -v "$c" >/dev/null 2>&1 || error "依赖缺失：$c"
     done
 }
 
 validate_port() {
     local name="$1" port="$2"
-    [[ "$port" =~ ^[0-9]+$ ]] || error "${name} 不是合法端口：${port}"
+    [[ "$port" =~ ^[0-9]{1,5}$ ]] || error "${name} 不是合法端口：${port}"
     (( 10#$port >= 1 && 10#$port <= 65535 )) \
         || error "${name} 超出范围：${port}"
+    printf -v "$name" '%d' "$(( 10#$port ))"
 }
 
 validate_ports() {
     validate_port PANEL_PORT "$PANEL_PORT"
     validate_port VLESS_PORT "$VLESS_PORT"
     validate_port SUB_PORT "$SUB_PORT"
+    [[ "$PANEL_PORT" != "$VLESS_PORT" && "$PANEL_PORT" != "$SUB_PORT" && "$VLESS_PORT" != "$SUB_PORT" ]] \
+        || error "PANEL_PORT、VLESS_PORT 和 SUB_PORT 必须使用不同的端口"
 }
 
 node_name() {
@@ -310,7 +325,6 @@ port_in_use() {
 
 preflight() {
     title "检测服务器环境"
-    [[ $EUID -eq 0 ]] || error "请在 root Bash 中运行安装命令。"
 
     ARCH=$(uname -m)
     case "$ARCH" in
@@ -324,7 +338,7 @@ preflight() {
 
     if [[ -f "$DB" ]] || command -v x-ui >/dev/null 2>&1; then
         warn "检测到 3X-UI 已安装。为防止配置被覆盖，脚本已停止执行。"
-        info "如需卸载后重装，请执行：bash $0 --uninstall"
+        info "如需卸载后重装，请重新运行安装脚本并传入 --uninstall"
         exit 0
     fi
 }
@@ -358,7 +372,7 @@ detect_env() {
         if port_in_use "$port"; then
             warn "端口 ${port} 已被占用，以下进程正在使用它："
             ss -H -tlnp 2>/dev/null | grep -E "[:.]${port}[[:space:]]" || true
-            error "请先释放端口 ${port} 或通过环境变量修改后重试"
+            error "请先释放端口 ${port}，或修改 3xvrv.conf 中对应的端口设置后重试"
         fi
     done
     info "端口检测通过，${PANEL_PORT}、${VLESS_PORT}、${SUB_PORT} 可用"
@@ -383,6 +397,7 @@ setup_params() {
 install_3xui() {
     title "安装 3X-UI 面板"
     local installer_3xui="/tmp/3xui_install.sh" version
+    info "目标 3X-UI 版本：$PANEL_VERSION"
     curl -fsSL "https://raw.githubusercontent.com/Mhsanaei/3x-ui/${PANEL_VERSION}/install.sh" \
         -o "$installer_3xui" || error "下载 3X-UI 安装脚本失败"
 
@@ -576,9 +591,27 @@ _find_xray() {
     find /usr/local/x-ui -name 'xray*' -type f -executable -print -quit 2>/dev/null
 }
 
+# 字符串先做 JSON 和 sed 转义。转义 @ 可避免值中的占位符再次被替换。
+render_node_template() {
+    local template="$1" key replacement rendered
+    # 连同占位符的引号一起替换，确保 API 收到数字端口。
+    local rules=("s|\"@@VLESS_PORT@@\"|${VLESS_PORT}|g")
+    for key in NODE_NAME VLESS_UUID VLESS_FLOW VLESS_SUB_ID VLESS_NETWORK VLESS_SNI PRIVATE_KEY SHORT_ID PUBLIC_KEY VLESS_FINGERPRINT; do
+        replacement=$(printf '%s' "${!key}" | jq -Rrs '@json | .[1:-1] | gsub("@"; "\\u0040")' \
+            | sed 's/[\\&|]/\\&/g') || error "无法转义节点模板变量 $key"
+        rules+=("s|@@${key}@@|${replacement}|g")
+    done
+
+    rendered=$(sed -f <(printf '%s\n' "${rules[@]}") <<< "$template") || error "替换节点模板失败"
+    [[ ! "$rendered" =~ @@[A-Za-z_][A-Za-z0-9_]*@@ ]] || error "节点模板存在未替换的占位符"
+    jq -es 'length == 1 and (.[0] | type == "object")' >/dev/null <<< "$rendered" \
+        || error "节点模板渲染后必须是一个 JSON 对象"
+    printf '%s\n' "$rendered"
+}
+
 setup_node() {
     title "创建 VLESS Reality 节点"
-    local xray_bin key_output add_url add_res add_body add_code ready=false _
+    local template="$1" inbound_json xray_bin key_output add_url add_res add_body add_code ready=false _
     xray_bin=$(_find_xray || true)
     [[ -n "$xray_bin" ]] || error "找不到 xray 可执行文件，3X-UI 可能未正确安装"
     info "xray 路径：${xray_bin}"
@@ -592,68 +625,14 @@ setup_node() {
     [[ "$SHORT_ID" =~ ^[0-9a-f]{16}$ ]] \
         || error "ShortId 生成失败：${SHORT_ID}"
 
-    INBOUND_FILE=$(mktemp)
-    chmod 600 "$INBOUND_FILE"
-    trap 'rm -f "$INBOUND_FILE"' EXIT
-    cat > "$INBOUND_FILE" <<JSON
-{
-  "remark": "${NODE_NAME}",
-  "enable": true,
-  "listen": "",
-  "port": ${VLESS_PORT},
-  "protocol": "vless",
-  "settings": {
-    "clients": [{
-      "id": "${VLESS_UUID}",
-      "flow": "${VLESS_FLOW}",
-      "email": "syk",
-      "subId": "${VLESS_SUB_ID}",
-      "limitIp": 0,
-      "totalGB": 0,
-      "expiryTime": 0,
-      "enable": true,
-      "tgId": 0
-    }],
-    "decryption": "none",
-    "fallbacks": []
-  },
-  "streamSettings": {
-    "network": "${VLESS_NETWORK}",
-    "security": "reality",
-    "realitySettings": {
-      "show": false,
-      "xver": 0,
-      "dest": "${VLESS_SNI}:443",
-      "target": "${VLESS_SNI}:443",
-      "serverNames": ["${VLESS_SNI}"],
-      "privateKey": "${PRIVATE_KEY}",
-      "shortIds": ["${SHORT_ID}"],
-      "settings": {
-        "publicKey": "${PUBLIC_KEY}",
-        "fingerprint": "${VLESS_FINGERPRINT}",
-        "serverName": "",
-        "spiderX": "/"
-      }
-    },
-    "tcpSettings": {
-      "acceptProxyProtocol": false,
-      "header": {"type": "none"}
-    }
-  },
-  "sniffing": {
-    "enabled": true,
-    "destOverride": ["http", "tls", "quic", "fakedns"],
-    "routeOnly": true
-  }
-}
-JSON
+    inbound_json=$(render_node_template "$template") || exit 1
 
     add_url="${BASIC_URL}panel/api/inbounds/add"
     add_res=$(curl -sk --noproxy '*' --max-time 10 -X POST "$add_url" \
         -H "Content-Type: application/json" \
         -H "Authorization: Bearer ${PANEL_TOKEN}" \
-        --data-binary @"$INBOUND_FILE" \
-        -w $'\n%{http_code}') \
+        --data-binary @- \
+        -w $'\n%{http_code}' <<< "$inbound_json") \
         || error "请求面板 API 失败：${add_url}"
 
     add_code="${add_res##*$'\n'}"
@@ -683,9 +662,10 @@ JSON
 }
 
 print_summary() {
-    local panel_url vless_link file previous_umask sub_url clash_url
+    local panel_url vless_link node_fragment file previous_umask sub_url clash_url
     panel_url="https://${SERVER_IP}:${PANEL_PORT}$(normalize_path "$PANEL_PATH")"
-    vless_link="vless://${VLESS_UUID}@${SERVER_IP}:${VLESS_PORT}?encryption=none&flow=${VLESS_FLOW}&security=reality&sni=${VLESS_SNI}&fp=${VLESS_FINGERPRINT}&pbk=${PUBLIC_KEY}&sid=${SHORT_ID}&type=${VLESS_NETWORK}&headerType=none#${NODE_NAME// /%20}"
+    node_fragment=$(printf '%s' "$NODE_NAME" | jq -Rrs '@uri') || error "无法编码节点链接中的节点名"
+    vless_link="vless://${VLESS_UUID}@${SERVER_IP}:${VLESS_PORT}?encryption=none&flow=${VLESS_FLOW}&security=reality&sni=${VLESS_SNI}&fp=${VLESS_FINGERPRINT}&pbk=${PUBLIC_KEY}&sid=${SHORT_ID}&type=${VLESS_NETWORK}&headerType=none#${node_fragment}"
 
     sub_url="$SUB_URL"
     clash_url="$CLASH_URL"
@@ -787,7 +767,7 @@ main() {
     set -euo pipefail
     umask 077
 
-    local operation="${1:-}" config_path=""
+    local operation="${1:-}" config_path="" node_template
     if (( $# == 3 )) && [[ "$operation" == --sub-http || "$operation" == --sub-https ]] &&
         [[ "$2" == --config && -n "$3" ]]; then
         config_path="$3"
@@ -815,8 +795,11 @@ main() {
             ;;
     esac
 
+    [[ $EUID -eq 0 ]] || error "安装需要 root 权限，请先执行 sudo -i 再重新运行安装命令"
+    title "读取安装配置"
     load_config "$config_path"
     preflight
+    node_template=$(read_asset ref/node.json) || exit 1
     prepare
     detect_env
     setup_params
@@ -824,7 +807,7 @@ main() {
     configure_panel
     setup_firewall
     start_3xui
-    setup_node
+    setup_node "$node_template"
     read_and_print
 }
 

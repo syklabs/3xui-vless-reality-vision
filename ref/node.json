@@ -1,0 +1,50 @@
+{
+  "remark": "@@NODE_NAME@@",
+  "enable": true,
+  "listen": "",
+  "port": "@@VLESS_PORT@@",
+  "protocol": "vless",
+  "settings": {
+    "clients": [{
+      "id": "@@VLESS_UUID@@",
+      "flow": "@@VLESS_FLOW@@",
+      "email": "syk",
+      "subId": "@@VLESS_SUB_ID@@",
+      "limitIp": 0,
+      "totalGB": 0,
+      "expiryTime": 0,
+      "enable": true,
+      "tgId": 0
+    }],
+    "decryption": "none",
+    "fallbacks": []
+  },
+  "streamSettings": {
+    "network": "@@VLESS_NETWORK@@",
+    "security": "reality",
+    "realitySettings": {
+      "show": false,
+      "xver": 0,
+      "dest": "@@VLESS_SNI@@:443",
+      "target": "@@VLESS_SNI@@:443",
+      "serverNames": ["@@VLESS_SNI@@"],
+      "privateKey": "@@PRIVATE_KEY@@",
+      "shortIds": ["@@SHORT_ID@@"],
+      "settings": {
+        "publicKey": "@@PUBLIC_KEY@@",
+        "fingerprint": "@@VLESS_FINGERPRINT@@",
+        "serverName": "",
+        "spiderX": "/"
+      }
+    },
+    "tcpSettings": {
+      "acceptProxyProtocol": false,
+      "header": {"type": "none"}
+    }
+  },
+  "sniffing": {
+    "enabled": true,
+    "destOverride": ["http", "tls", "quic", "fakedns"],
+    "routeOnly": true
+  }
+}
